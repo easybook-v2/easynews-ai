@@ -1,4 +1,6 @@
 import os
+import logging
+from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -7,6 +9,13 @@ from dotenv import load_dotenv
 
 from rag_system import get_rag_system
 from difficulty_levels import DIFFICULTY_LEVELS
+
+# 로깅 설정
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 # 환경 변수 로드
 load_dotenv()
@@ -79,6 +88,59 @@ class LevelInfo(BaseModel):
     features: list[str]
 
 
+class WordKnowledge(BaseModel):
+    word: str = Field(..., description="단어")
+    knows: bool = Field(..., description="단어를 아는지 여부 (True: 안다, False: 모른다)")
+
+
+class WordEvaluationRequest(BaseModel):
+    words: list[WordKnowledge] = Field(..., min_length=9, max_length=9, description="평가할 단어 9개와 아는지 여부")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "words": [
+                    {"word": "사과", "knows": True},
+                    {"word": "경제학", "knows": True},
+                    {"word": "형이상학", "knows": False},
+                    {"word": "놀이터", "knows": True},
+                    {"word": "민주주의", "knows": True},
+                    {"word": "DNA", "knows": True},
+                    {"word": "맛있다", "knows": True},
+                    {"word": "권력의지", "knows": False},
+                    {"word": "컴퓨터", "knows": True}
+                ]
+            }
+        }
+
+
+class WordAnalysis(BaseModel):
+    word: str = Field(..., description="단어")
+    knows: bool = Field(..., description="아는지 여부")
+    word_level: int = Field(..., description="이 단어의 난이도 레벨 (1-5)")
+    word_level_name: str = Field(..., description="이 단어의 난이도 레벨 이름")
+
+
+class WordEvaluationResponse(BaseModel):
+    words: list[WordAnalysis] = Field(..., description="분석된 단어 목록")
+    estimated_level: int = Field(..., description="추정되는 사용자의 읽기 수준 (1-5)")
+    estimated_level_name: str = Field(..., description="추정되는 사용자의 읽기 수준 이름")
+    explanation: str = Field(..., description="레벨 판정 근거")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "words": [
+                    {"word": "사과", "knows": True, "word_level": 1, "word_level_name": "동화책 수준"},
+                    {"word": "경제학", "knows": True, "word_level": 3, "word_level_name": "중학생 수준"}
+                ],
+                "estimated_level": 3,
+                "estimated_level_name": "중학생 수준",
+                "explanation": "레벨 1-3의 단어를 모두 알고 있어 중학생 수준으로 판정됩니다."
+            }
+        }
+
+
 @app.get("/")
 def read_root():
     """API 상태 확인"""
@@ -87,6 +149,7 @@ def read_root():
         "version": "1.0.0",
         "endpoints": {
             "POST /convert": "텍스트 난이도 변환",
+            "POST /evaluate-words": "단어 난이도 평가",
             "GET /levels": "난이도 레벨 정보 조회",
             "GET /levels/{level}": "특정 난이도 레벨 정보 조회"
         }
@@ -142,6 +205,9 @@ async def convert_difficulty(request: ConversionRequest):
     """
     global rag_system
 
+    # 간단한 로그
+    logger.info(f"[변환 요청] 레벨 {request.target_level} | 원문: {request.text[:50]}...")
+
     if rag_system is None:
         raise HTTPException(
             status_code=503,
@@ -157,6 +223,7 @@ async def convert_difficulty(request: ConversionRequest):
     try:
         # 난이도 변환 수행
         converted_text = rag_system.convert_text(request.text, request.target_level)
+        logger.info(f"[변환 완료] {converted_text}")
 
         return ConversionResponse(
             original_text=request.text,
@@ -169,6 +236,171 @@ async def convert_difficulty(request: ConversionRequest):
         raise HTTPException(
             status_code=500,
             detail=f"텍스트 변환 중 오류가 발생했습니다: {str(e)}"
+        )
+
+
+@app.post("/evaluate-words", response_model=WordEvaluationResponse)
+async def evaluate_words(request: WordEvaluationRequest):
+    """
+    사용자가 아는 단어를 기반으로 읽기 수준을 평가합니다.
+
+    - **words**: 9개 단어와 각 단어를 아는지 여부
+
+    사용자가 아는 단어를 분석하여 1-5 레벨로 읽기 수준을 추정합니다:
+      - 1: 동화책 수준 (초등 저학년)
+      - 2: 초등 고학년 수준
+      - 3: 중학생 수준
+      - 4: 고등학생/일반 성인 수준
+      - 5: 전문가/학술 수준
+    """
+    global rag_system
+
+    if rag_system is None:
+        raise HTTPException(
+            status_code=503,
+            detail="RAG 시스템이 초기화되지 않았습니다. OPENAI_API_KEY를 확인하세요."
+        )
+
+    if len(request.words) != 9:
+        raise HTTPException(
+            status_code=400,
+            detail=f"정확히 9개의 단어가 필요합니다. 현재 {len(request.words)}개의 단어가 제공되었습니다."
+        )
+
+    try:
+        # 1단계: 각 단어의 난이도 평가
+        words_str = ', '.join([w.word for w in request.words])
+
+        prompt = f"""당신은 한국어 단어의 난이도를 평가하는 전문가입니다.
+다음 9개 단어의 읽기 난이도를 1-5 레벨로 평가하세요.
+
+# 난이도 레벨 기준:
+1. **레벨 1 (동화책 수준)**: 초등 저학년(7-9세)이 이해할 수 있는 일상 단어
+   - 예: 사과, 집, 엄마, 친구, 예쁘다, 먹다
+
+2. **레벨 2 (초등 고학년 수준)**: 초등 고학년(10-12세)이 이해할 수 있는 단어
+   - 예: 컴퓨터, 환경, 건강, 과학, 발명
+
+3. **레벨 3 (중학생 수준)**: 중학생(13-15세)이 배우는 한자어나 학술 용어
+   - 예: 경제학, 민주주의, 광합성, 문화, 역사
+
+4. **레벨 4 (고등학생/일반 성인 수준)**: 고등학생이나 일반 성인이 이해하는 복잡한 개념
+   - 예: 자본주의, 생태계, 헌법, 철학, DNA
+
+5. **레벨 5 (전문가/학술 수준)**: 전문 지식이 필요한 고급 학술 용어나 철학 개념
+   - 예: 형이상학, 실존주의, 권력의지, 변증법, 양자역학
+
+# 평가할 단어:
+{words_str}
+
+# 출력 형식:
+각 단어에 대해 다음 형식으로 정확히 답변하세요:
+
+단어: [단어]
+레벨: [1-5 중 하나]
+
+---
+
+모든 9개 단어에 대해 위 형식으로 답변하세요."""
+
+        # LLM 호출로 각 단어의 난이도 평가
+        response = rag_system.llm.invoke(prompt)
+        result_text = response.content.strip()
+
+        # 결과 파싱
+        word_levels = {}
+        current_word = None
+        current_level = None
+
+        lines = result_text.split('\n')
+        for line in lines:
+            line = line.strip()
+            if not line or line == '---':
+                if current_word and current_level:
+                    word_levels[current_word] = current_level
+                    current_word = None
+                    current_level = None
+                continue
+
+            if line.startswith('단어:'):
+                current_word = line.replace('단어:', '').strip()
+            elif line.startswith('레벨:'):
+                try:
+                    current_level = int(line.replace('레벨:', '').strip())
+                except ValueError:
+                    current_level = None
+
+        # 마지막 단어 처리
+        if current_word and current_level:
+            word_levels[current_word] = current_level
+
+        # 2단계: 단어 분석 결과 생성 및 사용자 레벨 추정
+        word_analyses = []
+        known_words_by_level = {1: [], 2: [], 3: [], 4: [], 5: []}
+
+        for word_knowledge in request.words:
+            word = word_knowledge.word
+            knows = word_knowledge.knows
+            word_level = word_levels.get(word, 3)  # 기본값 3
+
+            word_analyses.append(WordAnalysis(
+                word=word,
+                knows=knows,
+                word_level=word_level,
+                word_level_name=DIFFICULTY_LEVELS[word_level]["name"]
+            ))
+
+            if knows:
+                known_words_by_level[word_level].append(word)
+
+        # 3단계: 사용자 레벨 추정
+        # 알고 있는 단어 중 가장 높은 레벨 찾기
+        estimated_level = 1
+        for level in range(5, 0, -1):
+            if known_words_by_level[level]:
+                estimated_level = level
+                break
+
+        # 더 정교한 추정: 하위 레벨을 모두 알아야 상위 레벨 인정
+        # 레벨 1-2 단어 중 아는 것이 있는지 확인
+        knows_basic = any(known_words_by_level[1]) or any(known_words_by_level[2])
+        knows_intermediate = any(known_words_by_level[3])
+        knows_advanced = any(known_words_by_level[4])
+        knows_expert = any(known_words_by_level[5])
+
+        # 레벨 결정 로직
+        if knows_expert and knows_advanced:
+            estimated_level = 5
+            explanation = f"전문가 수준의 단어({', '.join(known_words_by_level[5])})를 알고 있어 레벨 5로 판정됩니다."
+        elif knows_advanced and knows_intermediate:
+            estimated_level = 4
+            explanation = f"고급 단어({', '.join(known_words_by_level[4])})를 알고 있어 레벨 4로 판정됩니다."
+        elif knows_intermediate and knows_basic:
+            estimated_level = 3
+            explanation = f"중급 단어({', '.join(known_words_by_level[3])})를 알고 있어 레벨 3으로 판정됩니다."
+        elif knows_basic:
+            total_basic = len(known_words_by_level[1]) + len(known_words_by_level[2])
+            if total_basic >= 2:
+                estimated_level = 2
+                explanation = f"기초 단어 {total_basic}개를 알고 있어 레벨 2로 판정됩니다."
+            else:
+                estimated_level = 1
+                explanation = f"기초 단어를 일부 알고 있어 레벨 1로 판정됩니다."
+        else:
+            estimated_level = 1
+            explanation = "아는 단어가 제한적이어서 레벨 1로 판정됩니다."
+
+        return WordEvaluationResponse(
+            words=word_analyses,
+            estimated_level=estimated_level,
+            estimated_level_name=DIFFICULTY_LEVELS[estimated_level]["name"],
+            explanation=explanation
+        )
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"단어 평가 중 오류가 발생했습니다: {str(e)}"
         )
 
 
