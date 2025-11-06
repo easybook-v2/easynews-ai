@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EasyBook AI - 읽기 난이도 조절 테스트</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            padding: 40px;
+        }
+
+        .input-section {
+            margin-bottom: 30px;
+        }
+
+        .input-section label {
+            display: block;
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .input-section textarea {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 1em;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 150px;
+            transition: border-color 0.3s;
+        }
+
+        .input-section textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .level-selector {
+            margin-bottom: 30px;
+        }
+
+        .level-selector label {
+            display: block;
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .level-buttons {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+        }
+
+        .level-btn {
+            padding: 15px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: center;
+        }
+
+        .level-btn:hover {
+            border-color: #667eea;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.2);
+        }
+
+        .level-btn.active {
+            border-color: #667eea;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .level-btn .level-number {
+            font-size: 1.5em;
+            font-weight: bold;
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        .level-btn .level-name {
+            font-size: 0.9em;
+            opacity: 0.8;
+        }
+
+        .convert-btn {
+            width: 100%;
+            padding: 18px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.2em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 30px;
+        }
+
+        .convert-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+        }
+
+        .convert-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .results {
+            display: none;
+        }
+
+        .results.visible {
+            display: block;
+        }
+
+        .result-box {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+
+        .result-box h3 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+
+        .result-box p {
+            line-height: 1.8;
+            font-size: 1.05em;
+            color: #333;
+        }
+
+        .original-box {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+        }
+
+        .converted-box {
+            background: #d1ecf1;
+            border-left: 4px solid #0dcaf0;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .loading.visible {
+            display: block;
+        }
+
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error {
+            display: none;
+            background: #f8d7da;
+            color: #721c24;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            border-left: 4px solid #dc3545;
+        }
+
+        .error.visible {
+            display: block;
+        }
+
+        .examples {
+            margin-top: 40px;
+            padding-top: 40px;
+            border-top: 2px solid #e0e0e0;
+        }
+
+        .examples h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+        }
+
+        .example-item {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+
+        .example-item:hover {
+            border-color: #667eea;
+            transform: translateX(5px);
+        }
+
+        .example-item h4 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .example-item p {
+            color: #666;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.8em;
+            }
+
+            .main-content {
+                padding: 20px;
+            }
+
+            .level-buttons {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 EasyBook AI</h1>
+            <p>읽기 난이도 조절 API 테스트</p>
+        </div>
+
+        <div class="main-content">
+            <!-- 입력 섹션 -->
+            <div class="input-section">
+                <label for="inputText">변환할 텍스트를 입력하세요</label>
+                <textarea
+                    id="inputText"
+                    placeholder="예: 인공지능은 인간의 학습능력과 추론능력을 인공적으로 구현한 컴퓨터 시스템이다."
+                ></textarea>
+            </div>
+
+            <!-- 난이도 선택 -->
+            <div class="level-selector">
+                <label>목표 난이도 선택</label>
+                <div class="level-buttons">
+                    <div class="level-btn" data-level="1">
+                        <span class="level-number">1단계</span>
+                        <span class="level-name">동화책 수준</span>
+                    </div>
+                    <div class="level-btn" data-level="2">
+                        <span class="level-number">2단계</span>
+                        <span class="level-name">초등 고학년</span>
+                    </div>
+                    <div class="level-btn" data-level="3">
+                        <span class="level-number">3단계</span>
+                        <span class="level-name">중학생</span>
+                    </div>
+                    <div class="level-btn" data-level="4">
+                        <span class="level-number">4단계</span>
+                        <span class="level-name">고등학생/성인</span>
+                    </div>
+                    <div class="level-btn" data-level="5">
+                        <span class="level-number">5단계</span>
+                        <span class="level-name">원문 수준</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 변환 버튼 -->
+            <button class="convert-btn" id="convertBtn">
+                🔄 난이도 변환하기
+            </button>
+
+            <!-- 에러 메시지 -->
+            <div class="error" id="errorBox"></div>
+
+            <!-- 로딩 -->
+            <div class="loading" id="loading">
+                <div class="loading-spinner"></div>
+                <p>변환 중입니다...</p>
+            </div>
+
+            <!-- 결과 -->
+            <div class="results" id="results">
+                <div class="result-box original-box">
+                    <h3>📝 원문</h3>
+                    <p id="originalText"></p>
+                </div>
+                <div class="result-box converted-box">
+                    <h3>✨ 변환 결과 (<span id="levelName"></span>)</h3>
+                    <p id="convertedText"></p>
+                </div>
+            </div>
+
+            <!-- 예시 텍스트 -->
+            <div class="examples">
+                <h2>💡 예시 텍스트 (클릭하여 사용)</h2>
+
+                <div class="example-item" data-text="인공지능은 인간의 학습능력, 추론능력, 지각능력을 인공적으로 구현한 컴퓨터 시스템이다. 최근 딥러닝 기술의 발전으로 이미지 인식, 자연어 처리, 음성 인식 등 다양한 분야에서 괄목할 만한 성과를 거두고 있다.">
+                    <h4>인공지능</h4>
+                    <p>인공지능은 인간의 학습능력, 추론능력, 지각능력을 인공적으로 구현한 컴퓨터 시스템이다...</p>
+                </div>
+
+                <div class="example-item" data-text="광합성은 식물이 빛 에너지를 화학 에너지로 전환하는 과정이다. 엽록소가 태양광을 흡수하여 이산화탄소와 물로부터 포도당을 합성하며, 이 과정에서 산소가 부산물로 방출된다.">
+                    <h4>광합성</h4>
+                    <p>광합성은 식물이 빛 에너지를 화학 에너지로 전환하는 과정이다...</p>
+                </div>
+
+                <div class="example-item" data-text="민주주의는 국민이 주권을 가지고 정치적 의사결정에 참여하는 정치 체제다. 선거를 통해 대표자를 선출하고, 권력이 분산되어 상호 견제한다. 표현의 자유와 인권 보장이 핵심 가치다.">
+                    <h4>민주주의</h4>
+                    <p>민주주의는 국민이 주권을 가지고 정치적 의사결정에 참여하는 정치 체제다...</p>
+                </div>
+
+                <div class="example-item" data-text="기후변화는 지구 평균 기온이 상승하면서 발생하는 장기적인 기후 패턴의 변화를 의미한다. 화석연료 사용으로 인한 온실가스 배출이 주요 원인이며, 이상기후, 해수면 상승, 생태계 파괴 등의 결과를 초래한다.">
+                    <h4>기후변화</h4>
+                    <p>기후변화는 지구 평균 기온이 상승하면서 발생하는 장기적인 기후 패턴의 변화를 의미한다...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        let selectedLevel = null;
+
+        // 난이도 버튼 클릭
+        document.querySelectorAll('.level-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.level-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedLevel = parseInt(btn.dataset.level);
+            });
+        });
+
+        // 예시 텍스트 클릭
+        document.querySelectorAll('.example-item').forEach(item => {
+            item.addEventListener('click', () => {
+                document.getElementById('inputText').value = item.dataset.text;
+                // 스크롤을 입력창으로 이동
+                document.getElementById('inputText').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        });
+
+        // 변환 버튼 클릭
+        document.getElementById('convertBtn').addEventListener('click', async () => {
+            const inputText = document.getElementById('inputText').value.trim();
+            const errorBox = document.getElementById('errorBox');
+            const loading = document.getElementById('loading');
+            const results = document.getElementById('results');
+
+            // 초기화
+            errorBox.classList.remove('visible');
+            results.classList.remove('visible');
+
+            // 유효성 검사
+            if (!inputText) {
+                errorBox.textContent = '⚠️ 변환할 텍스트를 입력해주세요.';
+                errorBox.classList.add('visible');
+                return;
+            }
+
+            if (!selectedLevel) {
+                errorBox.textContent = '⚠️ 목표 난이도를 선택해주세요.';
+                errorBox.classList.add('visible');
+                return;
+            }
+
+            // 로딩 시작
+            loading.classList.add('visible');
+            document.getElementById('convertBtn').disabled = true;
+
+            try {
+                const response = await fetch(`${API_URL}/convert`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        text: inputText,
+                        target_level: selectedLevel
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                // 결과 표시
+                document.getElementById('originalText').textContent = data.original_text;
+                document.getElementById('convertedText').textContent = data.converted_text;
+                document.getElementById('levelName').textContent = data.level_name;
+
+                results.classList.add('visible');
+
+                // 결과로 스크롤
+                results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+            } catch (error) {
+                console.error('Error:', error);
+                errorBox.textContent = `❌ 오류가 발생했습니다: ${error.message}\n\n서버가 실행 중인지 확인해주세요 (http://localhost:8000)`;
+                errorBox.classList.add('visible');
+            } finally {
+                // 로딩 종료
+                loading.classList.remove('visible');
+                document.getElementById('convertBtn').disabled = false;
+            }
+        });
+
+        // Enter 키로 변환 (Shift+Enter는 줄바꿈)
+        document.getElementById('inputText').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                document.getElementById('convertBtn').click();
+            }
+        });
+    </script>
+</body>
+</html>
