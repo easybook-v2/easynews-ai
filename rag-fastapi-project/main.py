@@ -26,29 +26,33 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# CORS 설정 추가
+# CORS 설정: ALLOWED_ORIGINS(쉼표 구분)로 제한, 미설정 시 모두 허용
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 모든 origin 허용 (개발용)
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],  # 모든 HTTP 메서드 허용
     allow_headers=["*"],  # 모든 헤더 허용
 )
 
-# RAG 시스템 초기화 (싱글톤)
+# RAG 시스템 (싱글톤, 첫 요청 시 지연 초기화)
+# 서버리스(Vercel)에서는 startup 이벤트가 보장되지 않으므로 첫 요청에서 초기화한다.
 rag_system = None
 
 
-@app.on_event("startup")
-async def startup_event():
-    """서버 시작시 RAG 시스템 초기화"""
+def get_rag():
+    """RAG 시스템을 (필요하면) 초기화해서 반환. API 키가 없으면 None."""
     global rag_system
-    openai_api_key = os.getenv("OPENAI_API_KEY")
-    if not openai_api_key or openai_api_key == "your_api_key_here":
-        print("Warning: OPENAI_API_KEY가 설정되지 않았습니다. .env 파일을 확인하세요.")
-    else:
+    if rag_system is None:
+        openai_api_key = os.getenv("OPENAI_API_KEY")
+        if not openai_api_key or openai_api_key == "your_api_key_here":
+            logger.warning("OPENAI_API_KEY가 설정되지 않았습니다. 환경 변수를 확인하세요.")
+            return None
         rag_system = get_rag_system(openai_api_key)
-        print("RAG 시스템이 초기화되었습니다.")
+        logger.info("RAG 시스템이 초기화되었습니다.")
+    return rag_system
 
 
 class ConversionRequest(BaseModel):
@@ -203,7 +207,7 @@ async def convert_difficulty(request: ConversionRequest):
       - 4: 고등학생/일반 성인 수준
       - 5: 원문 수준
     """
-    global rag_system
+    rag_system = get_rag()
 
     # 간단한 로그
     logger.info(f"[변환 요청] 레벨 {request.target_level} | 원문: {request.text[:50]}...")
@@ -253,7 +257,7 @@ async def evaluate_words(request: WordEvaluationRequest):
       - 4: 고등학생/일반 성인 수준
       - 5: 전문가/학술 수준
     """
-    global rag_system
+    rag_system = get_rag()
 
     if rag_system is None:
         raise HTTPException(
