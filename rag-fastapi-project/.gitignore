@@ -72,8 +72,8 @@ target/
 profile_default/
 ipython_config.py
 
-# pyenv
-.python-version
+# pyenv (Vercel이 Python 버전을 읽으므로 커밋한다)
+# .python-version
 
 # celery beat schedule file
 celerybeat-schedule

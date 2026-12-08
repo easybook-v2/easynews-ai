@@ -34,13 +34,30 @@ source .venv/bin/activate  # Mac/Linux
 .venv\Scripts\activate  # Windows
 ```
 
-### 2. OpenAI API 키 설정
+### 2. LLM API 키 설정
 
-`.env` 파일을 열어 API 키를 설정하세요:
+`.env.example`을 `.env`로 복사한 뒤 키를 입력하세요. OpenAI 호환 API라면 환경 변수만 바꿔서 쓸 수 있습니다.
 
 ```bash
-OPENAI_API_KEY="sk-your-actual-api-key-here"
+# Google Gemini 무료 키 예시 (https://aistudio.google.com 에서 발급)
+LLM_API_KEY="..."
+LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
+LLM_MODEL="gemini-flash-lite-latest"
+EMBEDDING_MODEL="gemini-embedding-001"
+
+# OpenAI를 쓰려면 아래 한 줄만 설정 (기본 모델: gpt-4o-mini)
+# OPENAI_API_KEY="sk-..."
 ```
+
+### 2-1. FAISS 인덱스 사전 계산 (권장)
+
+서버가 켜질 때마다 예시 130개를 임베딩하면 느리고 API 한도를 소모합니다. 한 번만 계산해서 저장해 두세요.
+
+```bash
+python build_index.py   # faiss_index/ 생성 -> 레포에 커밋
+```
+
+`EMBEDDING_MODEL`을 바꾸면 다시 실행해야 합니다. (모델이 다르면 서버가 경고 후 인덱스를 새로 만듭니다.)
 
 ### 3. 서버 실행
 
