@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 from dotenv import load_dotenv
 
-from rag_system import get_rag_system
+from rag_system import get_rag_system, get_llm_settings
 from difficulty_levels import DIFFICULTY_LEVELS
 
 # 로깅 설정
@@ -46,11 +46,11 @@ def get_rag():
     """RAG 시스템을 (필요하면) 초기화해서 반환. API 키가 없으면 None."""
     global rag_system
     if rag_system is None:
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-        if not openai_api_key or openai_api_key == "your_api_key_here":
-            logger.warning("OPENAI_API_KEY가 설정되지 않았습니다. 환경 변수를 확인하세요.")
+        api_key = get_llm_settings()["api_key"]
+        if not api_key or api_key in ("your_api_key_here", "sk-your-api-key"):
+            logger.warning("LLM_API_KEY(또는 OPENAI_API_KEY)가 설정되지 않았습니다. 환경 변수를 확인하세요.")
             return None
-        rag_system = get_rag_system(openai_api_key)
+        rag_system = get_rag_system(api_key)
         logger.info("RAG 시스템이 초기화되었습니다.")
     return rag_system
 
@@ -215,7 +215,7 @@ async def convert_difficulty(request: ConversionRequest):
     if rag_system is None:
         raise HTTPException(
             status_code=503,
-            detail="RAG 시스템이 초기화되지 않았습니다. OPENAI_API_KEY를 확인하세요."
+            detail="RAG 시스템이 초기화되지 않았습니다. LLM_API_KEY를 확인하세요."
         )
 
     if request.target_level not in DIFFICULTY_LEVELS:
@@ -262,7 +262,7 @@ async def evaluate_words(request: WordEvaluationRequest):
     if rag_system is None:
         raise HTTPException(
             status_code=503,
-            detail="RAG 시스템이 초기화되지 않았습니다. OPENAI_API_KEY를 확인하세요."
+            detail="RAG 시스템이 초기화되지 않았습니다. LLM_API_KEY를 확인하세요."
         )
 
     if len(request.words) != 9:
@@ -410,6 +410,6 @@ async def evaluate_words(request: WordEvaluationRequest):
 
 # To run this application:
 # 1. Make sure you have an OpenAI API key in your .env file
-#    (e.g., OPENAI_API_KEY="sk-...")
+#    (e.g., LLM_API_KEY="...")
 # 2. Run the server with: uvicorn main:app --reload
 # 3. Visit http://localhost:8000/docs for interactive API documentation
