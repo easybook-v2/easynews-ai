@@ -1,10 +1,8 @@
 import os
 import logging
-from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from typing import Optional
 from dotenv import load_dotenv
 
 from rag_system import get_rag_system, get_llm_settings
