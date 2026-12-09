@@ -2,6 +2,7 @@ import os
 import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from openai import RateLimitError
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
@@ -55,7 +56,7 @@ def get_rag():
 
 
 class ConversionRequest(BaseModel):
-    text: str = Field(..., description="변환할 원본 텍스트 (한 페이지 분량)")
+    text: str = Field(..., min_length=1, max_length=20000, description="변환할 원본 텍스트 (한 페이지 분량)")
     target_level: int = Field(..., ge=1, le=5, description="목표 난이도 레벨 (1: 동화책 수준, 5: 원문 수준)")
 
     class Config:
@@ -236,6 +237,13 @@ async def convert_difficulty(request: ConversionRequest):
             level_name=DIFFICULTY_LEVELS[request.target_level]["name"]
         )
 
+    except RateLimitError as e:
+        # 무료 한도(분당/일일) 초과. 호출한 쪽이 일반 오류와 구분해 원문으로 대체할 수 있게 429로 알린다.
+        logger.warning("[변환 한도 초과] %s", e)
+        raise HTTPException(
+            status_code=429,
+            detail="AI 변환 한도를 초과했습니다. 잠시 후 다시 시도하세요."
+        )
     except Exception as e:
         raise HTTPException(
             status_code=500,
