@@ -5,6 +5,7 @@
 import unittest
 
 from word_extraction import (
+    MAX_ATTEMPTS,
     build_extraction_prompt,
     extract_words,
     parse_candidates,
@@ -94,13 +95,18 @@ class _FakeResponse:
 
 
 class _FakeLlm:
-    def __init__(self, content):
-        self._content = content
+    """호출할 때마다 outputs 를 순서대로 꺼내 준다. 예외 객체면 던진다. 마지막 값은 반복된다."""
+
+    def __init__(self, *outputs):
+        self._outputs = list(outputs)
         self.prompts = []
 
     def invoke(self, prompt):
         self.prompts.append(prompt)
-        return _FakeResponse(self._content)
+        output = self._outputs.pop(0) if len(self._outputs) > 1 else self._outputs[0]
+        if isinstance(output, Exception):
+            raise output
+        return _FakeResponse(output)
 
 
 class ExtractWordsTest(unittest.TestCase):
@@ -115,7 +121,24 @@ class ExtractWordsTest(unittest.TestCase):
         self.assertEqual(len(llm.prompts), 1)
 
     def test_returns_empty_list_when_llm_output_is_unusable(self):
-        self.assertEqual(extract_words(_FakeLlm("모르겠습니다"), TEXT, count=5), [])
+        llm = _FakeLlm("모르겠습니다")
+        self.assertEqual(extract_words(llm, TEXT, count=5), [])
+        self.assertEqual(len(llm.prompts), MAX_ATTEMPTS)  # 끝까지 비면 재시도 후 빈 목록
+
+    def test_retries_when_first_attempt_yields_no_valid_words(self):
+        llm = _FakeLlm("모르겠습니다", '[{"word":"한탄","surface":"한탄","level":3}]')
+        self.assertEqual(extract_words(llm, TEXT, count=5), [{"word": "한탄", "level": 3}])
+        self.assertEqual(len(llm.prompts), 2)
+
+    def test_retries_when_llm_call_fails_transiently(self):
+        llm = _FakeLlm(RuntimeError("429"), '[{"word":"한탄","surface":"한탄","level":3}]')
+        self.assertEqual(extract_words(llm, TEXT, count=5), [{"word": "한탄", "level": 3}])
+
+    def test_raises_when_every_attempt_fails(self):
+        llm = _FakeLlm(RuntimeError("down"))
+        with self.assertRaises(RuntimeError):
+            extract_words(llm, TEXT, count=5)
+        self.assertEqual(len(llm.prompts), MAX_ATTEMPTS)
 
 
 if __name__ == "__main__":

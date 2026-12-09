@@ -4,9 +4,13 @@ LLM은 후보 단어와 난이도 레벨만 제안하고, 본문에 실제로 �
 코드가 검증한다. (LLM이 없는 단어를 지어내거나 본문과 무관한 단어를 채우는 것을 막기 위함)
 """
 import json
+import logging
 import re
 from typing import Dict, List
 
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3  # LLM 출력이 비거나 일시 오류일 때 시도할 최대 횟수
 MAX_TEXT_CHARS = 8000  # 프롬프트에 넣을 본문 최대 길이 (비용/한도 보호)
 LEVELS = range(1, 6)
 _WORD_PATTERN = re.compile(r"^[가-힣]{2,8}$")
@@ -94,7 +98,26 @@ def validate_candidates(candidates: List[Dict], text: str) -> List[Dict]:
 
 
 def extract_words(llm, text: str, count: int) -> List[Dict]:
-    """본문에서 어휘 테스트용 단어를 뽑아 [{word, level}] 로 돌려준다."""
-    response = llm.invoke(build_extraction_prompt(text, count))
-    candidates = parse_candidates(response.content)
-    return validate_candidates(candidates, text)[:count]
+    """본문에서 어휘 테스트용 단어를 뽑아 [{word, level}] 로 돌려준다.
+
+    LLM 출력은 매번 달라서 가끔 쓸 수 있는 단어가 하나도 없거나 호출이 일시적으로
+    실패한다. 그럴 때 MAX_ATTEMPTS 번까지 다시 시도하고, 끝까지 비면 빈 목록을 준다.
+    모든 시도가 예외로 끝나면 마지막 예외를 그대로 던진다.
+    """
+    prompt = build_extraction_prompt(text, count)
+    last_error = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            response = llm.invoke(prompt)
+        except Exception as e:
+            last_error = e
+            logger.warning("단어 추출 LLM 호출 실패 (%d/%d): %s", attempt, MAX_ATTEMPTS, e)
+            continue
+        last_error = None
+        words = validate_candidates(parse_candidates(response.content), text)[:count]
+        if words:
+            return words
+        logger.warning("단어 추출 결과가 비어 있음 (%d/%d)", attempt, MAX_ATTEMPTS)
+    if last_error is not None:
+        raise last_error
+    return []
