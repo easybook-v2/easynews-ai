@@ -18,7 +18,7 @@ from langchain_community.vectorstores import FAISS
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from openai import RateLimitError
 from langchain_core.documents import Document
-from difficulty_levels import CONVERSION_EXAMPLES, get_example_for_rag
+from difficulty_levels import get_example_for_rag
 
 logger = logging.getLogger(__name__)
 
@@ -216,19 +216,6 @@ class DifficultyConversionRAG:
         converted_text = response.content.strip()
 
         return converted_text
-
-    def batch_convert(self, texts: List[str], level: int) -> List[str]:
-        """
-        여러 텍스트를 한번에 변환
-
-        Args:
-            texts: 변환할 텍스트 리스트
-            level: 목표 난이도 레벨
-
-        Returns:
-            변환된 텍스트 리스트
-        """
-        return [self.convert_text(text, level) for text in texts]
 
 
 # 싱글톤 인스턴스
