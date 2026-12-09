@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 from rag_system import get_rag_system, get_llm_settings
 from difficulty_levels import DIFFICULTY_LEVELS
+from word_extraction import extract_words
 
 # 로깅 설정
 logging.basicConfig(
@@ -154,6 +155,7 @@ def read_root():
         "endpoints": {
             "POST /convert": "텍스트 난이도 변환",
             "POST /evaluate-words": "단어 난이도 평가",
+            "POST /extract-words": "책 본문에서 어휘 테스트용 단어 추출",
             "GET /levels": "난이도 레벨 정보 조회",
             "GET /levels/{level}": "특정 난이도 레벨 정보 조회"
         }
@@ -406,6 +408,49 @@ async def evaluate_words(request: WordEvaluationRequest):
             status_code=500,
             detail=f"단어 평가 중 오류가 발생했습니다: {str(e)}"
         )
+
+
+class ExtractWordsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=50000, description="단어를 뽑을 책 본문")
+    count: int = Field(25, ge=1, le=50, description="뽑을 단어 최대 개수")
+
+
+class ExtractedWord(BaseModel):
+    word: str = Field(..., description="단어 (사전형)")
+    level: int = Field(..., ge=1, le=5, description="난이도 레벨 (1-5)")
+
+
+class ExtractWordsResponse(BaseModel):
+    words: list[ExtractedWord]
+
+
+@app.post("/extract-words", response_model=ExtractWordsResponse)
+async def extract_book_words(request: ExtractWordsRequest):
+    """
+    책 본문에서 어휘 테스트용 단어를 뽑고 난이도 레벨(1-5)을 매깁니다.
+
+    LLM이 후보를 제안하고, 본문에 실제로 나오는 단어인지 등은 서버가 검증합니다.
+    결과가 없으면 words 는 빈 목록입니다.
+    """
+    rag_system = get_rag()
+
+    if rag_system is None:
+        raise HTTPException(
+            status_code=503,
+            detail="RAG 시스템이 초기화되지 않았습니다. LLM_API_KEY를 확인하세요."
+        )
+
+    try:
+        words = extract_words(rag_system.llm, request.text, request.count)
+    except Exception as e:
+        logger.exception("단어 추출 실패")
+        raise HTTPException(
+            status_code=500,
+            detail=f"단어 추출 중 오류가 발생했습니다: {str(e)}"
+        )
+
+    logger.info(f"[단어 추출] 요청 {request.count}개 -> 검증 통과 {len(words)}개")
+    return ExtractWordsResponse(words=words)
 
 
 # To run this application:
