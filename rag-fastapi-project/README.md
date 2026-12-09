@@ -152,6 +152,30 @@ curl -X POST "http://localhost:8000/convert" \
 }
 ```
 
+### 4. 책 본문에서 어휘 테스트 단어 추출
+
+```bash
+POST /extract-words
+```
+
+책 본문에서 독자의 어휘 수준을 가늠할 단어를 뽑고 난이도 레벨(1-5)을 매깁니다.
+LLM이 후보를 제안하면, 서버가 **본문에 실제로 나오는 단어인지**, 한글 2~8자 사전형인지, 레벨이 1-5인지,
+중복은 없는지 검증해서 통과한 것만 돌려줍니다. 본문에 해당 레벨 단어가 없으면 그 레벨은 비어 있을 수 있습니다.
+
+```bash
+curl -X POST "http://localhost:8000/extract-words" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "그는 낮은 목소리로 시를 읊조렸다. 권세와 부귀를 한탄했다.", "count": 25}'
+```
+
+```json
+{"words": [{"word": "읊조리다", "level": 3}, {"word": "권세", "level": 3}]}
+```
+
+- `text`: 책 본문 (최대 50,000자, 프롬프트에는 앞 8,000자만 사용)
+- `count`: 뽑을 최대 개수 (기본 25, 최대 50)
+- easybook-api 의 `POST /books/{bookId}/words/extract` 가 이 엔드포인트를 호출해 결과를 DB에 저장합니다.
+
 ## Python에서 사용하기
 
 ### 기본 사용법
@@ -191,6 +215,8 @@ rag-fastapi-project/
 ├── main.py                 # FastAPI 애플리케이션 메인 파일
 ├── difficulty_levels.py    # 난이도 레벨 정의 및 프롬프트
 ├── rag_system.py          # RAG 시스템 (벡터 DB + LLM)
+├── word_extraction.py     # 책 본문에서 어휘 테스트 단어 추출 (LLM 후보 + 코드 검증)
+├── test_word_extraction.py # 단어 추출 단위 테스트 (python -m unittest)
 ├── test_api.py            # API 테스트 스크립트
 ├── requirements.txt       # 패키지 의존성
 ├── .env                   # 환경 변수 (API 키)
