@@ -172,7 +172,7 @@ curl -X POST "http://localhost:8000/extract-words" \
 {"words": [{"word": "읊조리다", "level": 3}, {"word": "권세", "level": 3}]}
 ```
 
-- `text`: 책 본문 (최대 50,000자, 프롬프트에는 앞 8,000자만 사용)
+- `text`: 책 본문 (최대 50,000자, 프롬프트에는 앞 10,000자만 사용)
 - `count`: 뽑을 최대 개수 (기본 25, 최대 50)
 - easybook-api 의 `POST /books/{bookId}/words/extract` 가 이 엔드포인트를 호출해 결과를 DB에 저장합니다.
 
