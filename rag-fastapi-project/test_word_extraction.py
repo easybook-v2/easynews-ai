@@ -3,8 +3,10 @@
 실행: python -m unittest test_word_extraction -v
 """
 import unittest
+from unittest import mock
 
 from word_extraction import (
+    ERROR_RETRY_DELAY_SEC,
     MAX_ATTEMPTS,
     build_extraction_prompt,
     extract_words,
@@ -130,15 +132,25 @@ class ExtractWordsTest(unittest.TestCase):
         self.assertEqual(extract_words(llm, TEXT, count=5), [{"word": "한탄", "level": 3}])
         self.assertEqual(len(llm.prompts), 2)
 
-    def test_retries_when_llm_call_fails_transiently(self):
+    @mock.patch("word_extraction.time.sleep")
+    def test_retries_when_llm_call_fails_transiently(self, sleep):
         llm = _FakeLlm(RuntimeError("429"), '[{"word":"한탄","surface":"한탄","level":3}]')
         self.assertEqual(extract_words(llm, TEXT, count=5), [{"word": "한탄", "level": 3}])
+        sleep.assert_called_once_with(ERROR_RETRY_DELAY_SEC)  # 오류 뒤에는 잠깐 기다린다
 
-    def test_raises_when_every_attempt_fails(self):
+    @mock.patch("word_extraction.time.sleep")
+    def test_does_not_wait_when_output_is_merely_empty(self, sleep):
+        llm = _FakeLlm("모르겠습니다", '[{"word":"한탄","surface":"한탄","level":3}]')
+        extract_words(llm, TEXT, count=5)
+        sleep.assert_not_called()
+
+    @mock.patch("word_extraction.time.sleep")
+    def test_raises_when_every_attempt_fails(self, sleep):
         llm = _FakeLlm(RuntimeError("down"))
         with self.assertRaises(RuntimeError):
             extract_words(llm, TEXT, count=5)
         self.assertEqual(len(llm.prompts), MAX_ATTEMPTS)
+        self.assertEqual(sleep.call_count, MAX_ATTEMPTS - 1)  # 마지막 실패 뒤에는 기다리지 않는다
 
 
 if __name__ == "__main__":
