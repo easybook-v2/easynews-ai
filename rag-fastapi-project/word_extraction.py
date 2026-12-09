@@ -6,11 +6,13 @@ LLM은 후보 단어와 난이도 레벨만 제안하고, 본문에 실제로 �
 import json
 import logging
 import re
+import time
 from typing import Dict, List
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3  # LLM 출력이 비거나 일시 오류일 때 시도할 최대 횟수
+ERROR_RETRY_DELAY_SEC = 2  # 호출 오류(분당 한도 429 등) 뒤 재시도 전에 기다리는 시간
 MAX_TEXT_CHARS = 8000  # 프롬프트에 넣을 본문 최대 길이 (비용/한도 보호)
 LEVELS = range(1, 6)
 _WORD_PATTERN = re.compile(r"^[가-힣]{2,8}$")
@@ -112,6 +114,8 @@ def extract_words(llm, text: str, count: int) -> List[Dict]:
         except Exception as e:
             last_error = e
             logger.warning("단어 추출 LLM 호출 실패 (%d/%d): %s", attempt, MAX_ATTEMPTS, e)
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(ERROR_RETRY_DELAY_SEC)
             continue
         last_error = None
         words = validate_candidates(parse_candidates(response.content), text)[:count]
